@@ -4,6 +4,17 @@ const asyncHandler = require("../middlewares/async.js");
 const ErrorResponse = require("../utils/errorResponse.js");
 const { sendEmail } = require("../utils/sendEmail");
 const { LGAs, RDAs } = require("../config/serviceAreas.js");
+const {
+  buildDateMatch,
+  getServiceAreaLabel,
+  validateRegion,
+  classifyRegionalShare,
+} = require("../utils/dashboard.js");
+const {
+  buildServantMatch,
+  buildLocationAggregation,
+  retirementDateExpression,
+} = require("../utils/dashboardAggregation.js");
 
 // @DESC        Register Superadmin
 // @ROUTE       POST  /api/v1/users/register-superadmin
@@ -175,6 +186,194 @@ exports.addAdmin = asyncHandler(async (req, res, next) => {
 
     return next(new ErrorResponse("Email could not be sent", 500));
   }
+});
+
+exports.getDashboardOverview = asyncHandler(async (req, res) => {
+  const now = new Date();
+
+  const retirementDeadline = new Date(now);
+  retirementDeadline.setFullYear(retirementDeadline.getFullYear() + 1);
+
+  // const completedMatch = {
+  //   formStatus: "completed",
+  //   isComplete: true,
+  // };
+
+  const [totalServants, duePromotions, retiringSoon, totalAdministrators] =
+    await Promise.all([
+      // Total completed civil servants
+      Servant.countDocuments(),
+
+      // Servants whose promotion date has arrived or passed
+      Servant.countDocuments({
+        // ...completedMatch,
+        isRetired: false,
+        duePromDate: {
+          $ne: null,
+          $lte: now,
+        },
+      }),
+
+      // Servants approaching retirement within 12 months
+      Servant.aggregate([
+        {
+          $match: {
+            // ...completedMatch,
+            isRetired: false,
+            $or: [
+              {
+                retireByAge: {
+                  $gte: now,
+                  $lte: retirementDeadline,
+                },
+              },
+              {
+                retireByService: {
+                  $gte: now,
+                  $lte: retirementDeadline,
+                },
+              },
+            ],
+          },
+        },
+        {
+          $count: "total",
+        },
+      ]),
+
+      // Administrators excluding the superadmin
+      User.countDocuments({
+        role: {
+          $in: ["admin", "coordinator"],
+        },
+      }),
+    ]);
+
+  const retirementCount = retiringSoon[0]?.total || 0;
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      totalCivilServants: totalServants,
+      duePromotions,
+      retiringSoon: retirementCount,
+      totalAdministrators,
+      totalRecords: totalServants,
+    },
+  });
+});
+
+exports.getTopLocations = asyncHandler(async (req, res) => {
+  const { period = "7d", region = "RDA", limit = 10 } = req.query;
+
+  // Validate region
+  validateRegion(region);
+
+  // Validate period
+  buildDateMatch(period);
+
+  const parsedLimit = Number(limit);
+
+  if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
+    return res.status(400).json({
+      success: false,
+      message: "Limit must be an integer between 1 and 50.",
+    });
+  }
+
+  const results = await Servant.aggregate(
+    buildLocationAggregation({
+      period,
+      region,
+    }),
+  );
+
+  const totalRecords = results.reduce(
+    (total, record) => total + record.count,
+    0,
+  );
+
+  const locations = results.slice(0, parsedLimit).map((record) => ({
+    serviceRegion: record._id.region,
+    serviceArea: record._id.area,
+    name: getServiceAreaLabel(record._id.region, record._id.area),
+    count: record.count,
+    percentage: totalRecords
+      ? Number(((record.count / totalRecords) * 100).toFixed(2))
+      : 0,
+  }));
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      period,
+      region,
+      totalRecords,
+      locations,
+    },
+  });
+});
+
+exports.getRegionalShare = asyncHandler(async (req, res) => {
+  const { period = "all" } = req.query;
+
+  // Validate period
+  buildDateMatch(period);
+
+  const results = await Servant.aggregate(
+    buildLocationAggregation({
+      period,
+    }),
+  );
+
+  const totalRecords = results.reduce(
+    (total, record) => total + record.count,
+    0,
+  );
+
+  const regionalRecords = results.map((record) => ({
+    serviceRegion: record._id.region,
+    serviceArea: record._id.area,
+    name: getServiceAreaLabel(record._id.region, record._id.area),
+    count: record.count,
+    percentage: totalRecords
+      ? Number(((record.count / totalRecords) * 100).toFixed(2))
+      : 0,
+  }));
+
+  const classifiedRecords = classifyRegionalShare(regionalRecords);
+
+  const categories = ["High", "Medium", "Average", "Low"];
+
+  const summary = categories.map((category) => {
+    const matchingRecords = classifiedRecords.filter(
+      (record) => record.category === category,
+    );
+
+    const count = matchingRecords.reduce(
+      (total, record) => total + record.count,
+      0,
+    );
+
+    return {
+      category,
+      count,
+      percentage: totalRecords
+        ? Number(((count / totalRecords) * 100).toFixed(2))
+        : 0,
+      areas: matchingRecords.length,
+    };
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      period,
+      totalRecords,
+      summary,
+      locations: classifiedRecords,
+    },
+  });
 });
 
 // @DESC        Register Superadmin

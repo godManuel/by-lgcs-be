@@ -149,7 +149,7 @@ exports.addAdmin = asyncHandler(async (req, res, next) => {
 
   As the administrator for this LGA, you are responsible for managing civil servant records and carrying out administrative duties within your assigned jurisdiction.
 
-  Please log in using the credentials provided in this email and change your password after your first login.
+  Please log in using the credentials provided in this email.
 
   We wish you success in your new role.`;
 
@@ -413,7 +413,7 @@ exports.addCoordinator = asyncHandler(async (req, res, next) => {
 
   As a Coordinator, you will support the administration of civil servant records and other assigned activities within your Local Government Area.
 
-  Please log in using the credentials below and change your password after your first login.
+  Please log in using the credentials provided in this email.
 
   We wish you every success in your new role.
 

@@ -7,20 +7,21 @@ const booleanFields = [
   "hasLastPromLetter",
   "hasProfessionalCert",
   "hasFSLC",
+  "hasSSCE",
   "hasNCE",
   "hasOND",
   "hasHND",
   "hasBL",
+  "hasBachelorsDegree",
   "hasLLB",
   "hasLLD",
   "hasLLM",
   "hasNabteb",
   "hasNabtebAdvanced",
-  "hasJchew",
+  "hasJChew",
   "hasChew",
-  "hasNYSCORExemptionLetter",
-  "hasSSCE",
   "hasFirstDegree",
+  "hasNYSCORExemptionLetter",
   "hasAgeDeclarationORBirthCert",
   "hasLGACert",
   "hasChangeOfName",
@@ -35,79 +36,83 @@ const booleanFields = [
 ];
 
 module.exports = (body, photo = null) => {
-  parseBooleanFields(body, booleanFields);
+  // Avoid mutating the original request body
+  const data = { ...body };
 
-  const normalized = normalizeServiceArea(body.serviceRegion, body.serviceArea);
+  // Backward compatibility with the old API field name
+  if (data.hasJChew === undefined && data.hasJchew !== undefined) {
+    data.hasJChew = data.hasJchew;
+  }
+
+  parseBooleanFields(data, booleanFields);
+
+  const normalized = normalizeServiceArea(data.serviceRegion, data.serviceArea);
 
   if (!normalized) {
-    throw new Error("Invalid service area");
+    const error = new Error("Invalid service area");
+    error.statusCode = 400;
+    throw error;
   }
 
   return {
-    serviceRegion: body.serviceRegion,
+    // Service information
+    serviceRegion: data.serviceRegion,
     serviceArea: normalized.value,
 
-    displayPhoto: photo,
+    // Personal information
+    firstName: data.firstName,
+    middleName: data.middleName,
+    lastName: data.lastName,
+    sex: data.sex,
+    phone: data.phone,
+    dateOfBirth: data.dateOfBirth,
+    originLGA: data.originLGA,
 
-    firstName: body.firstName,
-    middleName: body.middleName,
-    lastName: body.lastName,
+    // Employment information
+    firstApptDate: data.firstApptDate,
+    lastPromDate: data.lastPromDate,
+    duePromDate: data.duePromDate,
+    retireByAge: data.retireByAge,
+    retireByService: data.retireByService,
+    qualification: data.qualification,
+    department: data.department,
+    currentRank: data.currentRank,
+    currentGradeLevel: data.currentGradeLevel,
 
-    sex: body.sex,
-    phone: body.phone,
+    // Document selections
+    hasFirstApptLetter: data.hasFirstApptLetter,
+    hasConfirmationLetter: data.hasConfirmationLetter,
+    hasLastPromLetter: data.hasLastPromLetter,
+    hasProfessionalCert: data.hasProfessionalCert,
+    hasFSLC: data.hasFSLC,
+    hasSSCE: data.hasSSCE,
+    hasNCE: data.hasNCE,
+    hasOND: data.hasOND,
+    hasHND: data.hasHND,
+    hasBL: data.hasBL,
+    hasBachelorsDegree: data.hasBachelorsDegree,
+    hasLLB: data.hasLLB,
+    hasLLD: data.hasLLD,
+    hasLLM: data.hasLLM,
+    hasNabteb: data.hasNabteb,
+    hasNabtebAdvanced: data.hasNabtebAdvanced,
+    hasJChew: data.hasJChew,
+    hasChew: data.hasChew,
+    hasFirstDegree: data.hasFirstDegree,
+    hasNYSCORExemptionLetter: data.hasNYSCORExemptionLetter,
+    hasAgeDeclarationORBirthCert: data.hasAgeDeclarationORBirthCert,
+    hasLGACert: data.hasLGACert,
+    hasChangeOfName: data.hasChangeOfName,
+    hasAnyOtherCert: data.hasAnyOtherCert,
+    hasPGD: data.hasPGD,
+    hasMasters: data.hasMasters,
+    hasPhD: data.hasPhD,
+    hasTradeTestOne: data.hasTradeTestOne,
+    hasTradeTestTwo: data.hasTradeTestTwo,
+    hasTradeTestThree: data.hasTradeTestThree,
+    hasCertificate: data.hasCertificate,
 
-    dateOfBirth: body.dateOfBirth,
-
-    originLGA: body.originLGA,
-
-    firstApptDate: body.firstApptDate,
-
-    lastPromDate: body.lastPromDate,
-
-    duePromDate: body.duePromDate,
-
-    retireByAge: body.retireByAge,
-
-    retireByService: body.retireByService,
-
-    qualification: body.qualification,
-
-    department: body.department,
-
-    currentRank: body.currentRank,
-
-    currentGradeLevel: body.currentGradeLevel,
-
-    hasFirstApptLetter: body.hasFirstApptLetter,
-    hasConfirmationLetter: body.hasConfirmationLetter,
-    hasLastPromLetter: body.hasLastPromLetter,
-    hasProfessionalCert: body.hasProfessionalCert,
-    hasFSLC: body.hasFSLC,
-    hasSSCE: body.hasSSCE,
-    hasNCE: body.hasNCE,
-    hasOND: body.hasOND,
-    hasHND: body.hasHND,
-    hasBL: body.hasBL,
-    hasBachelorsDegree: body.hasBachelorsDegree,
-    hasLLB: body.hasLLB,
-    hasLLD: body.hasLLD,
-    hasLLM: body.hasLLM,
-    hasNabteb: body.hasNabteb,
-    hasNabtebAdvanced: body.hasNabtebAdvanced,
-    hasJChew: body.hasJchew,
-    hasChew: body.hasChew,
-    hasFirstDegree: body.hasFirstDegree,
-    hasPGD: body.hasPGD,
-    hasMasters: body.hasMasters,
-    hasPhD: body.hasPhD,
-    hasNYSCORExemptionLetter: body.hasNYSCORExemptionLetter,
-    hasAgeDeclarationORBirthCert: body.hasAgeDeclarationORBirthCert,
-    hasLGACert: body.hasLGACert,
-    hasChangeOfName: body.hasChangeOfName,
-    hasTradeTestOne: body.hasTradeTestOne,
-    hasTradeTestTwo: body.hasTradeTestTwo,
-    hasTradeTestThree: body.hasTradeTestThree,
-    hasCertificate: body.hasCertificate,
-    hasAnyOtherCert: body.hasAnyOtherCert,
+    // Only accept this from a trusted server-side argument
+    ...(photo ? { displayPhoto: photo } : {}),
   };
 };

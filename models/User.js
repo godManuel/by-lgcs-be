@@ -79,6 +79,7 @@ const userSchema = new mongoose.Schema({
       default: 0,
     },
   },
+
   emailOTP: String,
   emailOTPExpire: Date,
 });

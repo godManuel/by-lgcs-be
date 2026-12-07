@@ -5,7 +5,9 @@ exports.sendEmail = async (to, subject, template, context) => {
   const hbs = (await import("nodemailer-express-handlebars")).default;
 
   const transporter = nodemailer.createTransport({
-    service: "gmail",
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT) || 465,
+    secure: process.env.SMTP_SECURE !== "false", // true for port 465, false for 587/STARTTLS
     auth: {
       user: process.env.AUTH_EMAIL,
       pass: process.env.AUTH_PASS,
@@ -26,7 +28,7 @@ exports.sendEmail = async (to, subject, template, context) => {
       },
       viewPath: viewPath,
       extName: ".hbs",
-    })
+    }),
   );
 
   const mailOptions = {

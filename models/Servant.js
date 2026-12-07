@@ -1,9 +1,58 @@
 const mongoose = require("mongoose");
 
 const certificateSchema = new mongoose.Schema({
-  name: String,
-  url: String,
+  name: {
+    type: String,
+    required: true,
+  },
+  url: {
+    type: String,
+    required: true,
+  },
+  publicId: {
+    type: String,
+    default: null,
+  },
+  uploadedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    default: null,
+  },
+  uploadedAt: {
+    type: Date,
+    default: Date.now,
+  },
 });
+
+const activityLogSchema = new mongoose.Schema(
+  {
+    action: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    performedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+
+    performedAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    details: {
+      type: String,
+      default: null,
+    },
+  },
+  {
+    _id: true,
+    timestamps: false,
+  },
+);
 
 const servantSchema = new mongoose.Schema(
   {
@@ -242,7 +291,11 @@ const servantSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
-    certificates: [certificateSchema],
+    // Certificates
+    certificates: {
+      type: [certificateSchema],
+      default: [],
+    },
 
     formStatus: {
       type: String,
@@ -282,9 +335,53 @@ const servantSchema = new mongoose.Schema(
 
     submittedAt: Date,
 
+    // Original creator of the civil servant record
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
+
+    // Retained for backward compatibility
     admin: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
+      default: null,
+    },
+
+    // Most recent user to modify the record
+    lastUpdatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    // User who completed the registration
+    completedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    // User who uploaded the biometric photograph
+    photoUploadedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    // User who last modified document selections
+    documentsUpdatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    // Record activity history
+    activityLogs: {
+      type: [activityLogSchema],
+      default: [],
     },
 
     isComplete: {

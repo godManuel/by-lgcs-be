@@ -1,14 +1,18 @@
 const { RDAs, LGAs } = require("../config/serviceAreas");
 
 exports.normalizeServiceArea = (type, input) => {
-  const key = input.trim().toLowerCase();
-
-  if (type == "RDA") {
-    return { value: RDAs[key] };
+  if (typeof input !== "string" || !input.trim()) {
+    return null;
   }
 
-  if (type == "LGA") {
-    return { value: LGAs[key] };
+  const key = input.trim().toLowerCase();
+
+  if (type === "RDA") {
+    return RDAs[key] ? { value: RDAs[key] } : null;
+  }
+
+  if (type === "LGA") {
+    return LGAs[key] ? { value: LGAs[key] } : null;
   }
 
   return null;

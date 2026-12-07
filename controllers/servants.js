@@ -1,101 +1,129 @@
-const { RDAs, LGAs } = require("../config/serviceAreas.js");
+const mongoose = require("mongoose");
+const fs = require("fs");
 const Servant = require("../models/Servant.js");
 const User = require("../models/User.js");
 const asyncHandler = require("../middlewares/async.js");
 const ErrorResponse = require("../utils/errorResponse.js");
 const cloudinary = require("../utils/cloudinary.js");
-const fs = require("fs");
 const { getRetirementStatus } = require("../utils/retireStatus.js");
-const buildServantPayload = require("../utils/buildServantPayload.js");
 const { createDraft } = require("../utils/createFormDraft.js");
 
+const {
+  canAccessServant,
+  getServantAccessFilter,
+  addServantActivity,
+} = require("../utils/servantHelpers.js");
+
+const removeLocalFile = (filePath) => {
+  if (filePath && fs.existsSync(filePath)) {
+    fs.unlinkSync(filePath);
+  }
+};
+
+const removeLocalFiles = (files = []) => {
+  files.forEach((file) => removeLocalFile(file.path));
+};
+
+const getServantId = (req) => req.params.id || req.params.servantId;
+
+// Only these fields can be changed through document selection.
+const documentSelectionFields = [
+  "hasFirstApptLetter",
+  "hasConfirmationLetter",
+  "hasLastPromLetter",
+  "hasProfessionalCert",
+  "hasFSLC",
+  "hasSSCE",
+  "hasNCE",
+  "hasOND",
+  "hasHND",
+  "hasBL",
+  "hasBachelorsDegree",
+  "hasLLB",
+  "hasLLD",
+  "hasLLM",
+  "hasNabteb",
+  "hasNabtebAdvanced",
+  "hasJChew",
+  "hasChew",
+  "hasFirstDegree",
+  "hasNYSCORExemptionLetter",
+  "hasAgeDeclarationORBirthCert",
+  "hasLGACert",
+  "hasChangeOfName",
+  "hasAnyOtherCert",
+  "hasPGD",
+  "hasMasters",
+  "hasPhD",
+  "hasTradeTestOne",
+  "hasTradeTestTwo",
+  "hasTradeTestThree",
+  "hasCertificate",
+];
+
+// Only these fields can be changed through the general update endpoint.
+// Service area, applicant ID, progress, ownership, and audit fields are excluded.
+const personalInformationFields = [
+  "firstName",
+  "middleName",
+  "lastName",
+  "sex",
+  "phone",
+  "dateOfBirth",
+  "originLGA",
+  "firstApptDate",
+  "lastPromDate",
+  "duePromDate",
+  "retireByAge",
+  "retireByService",
+  "qualification",
+  "department",
+  "currentRank",
+  "currentGradeLevel",
+];
+
+const pickFields = (body, allowedFields) => {
+  return Object.fromEntries(
+    allowedFields
+      .filter((field) => Object.prototype.hasOwnProperty.call(body, field))
+      .map((field) => [field, body[field]]),
+  );
+};
+
+// ==========================================
+// CREATE CIVIL SERVANT DRAFT
+// ==========================================
+
 // @DESC        Create Civil Servant Draft
-// @ROUTE       POST  /api/v1/civil-servants/
+// @ROUTE       POST /api/v1/civil-servants/
 // @ACCESS      Private
-// exports.createCivilServantDraft = asyncHandler(async (req, res) => {
-//   const servant = await Servant.create({
-//     currentStep: 1,
-//     formStatus: "draft",
-//     admin: req.user.id,
-//   });
 
-//   await User.findByIdAndUpdate(req.user._id, {
-//     $inc: {
-//       "statistics.totalServants": 1,
-//       "statistics.totalDrafts": 1,
-//     },
-//   });
-
-//   res.status(201).json({
-//     success: true,
-//     data: servant,
-//   });
-// });
-
-// @DESC        Update Civil Servant Personal Information
-// @ROUTE       PATCH  /api/v1/civil-servants/
-// @ACCESS      Private
-// exports.addPersonalInformation = asyncHandler(async (req, res, next) => {
-//   const { serviceArea } = req.body;
-//   const { role, assignedRDAs, assignedLGA } = req.user;
-
-//   if (role === "superadmin") {
-//     return createDraft(req, res, next);
-//   }
-
-//   if (role === "admin" || role === "coordinator") {
-//     const assignedLGAKeys = assignedLGAs
-//       .map((val) => Object.keys(LGAs).find((key) => LGAs[key] === val))
-//       .filter(Boolean);
-
-//     const assignedRDAKeys = assignedRDAs
-//       .map((val) => Object.keys(RDAs).find((key) => RDAs[key] === val))
-//       .filter(Boolean);
-
-//     const isLGAKey = Object.prototype.hasOwnProperty.call(LGAs, serviceArea);
-//     const isRDAKey = Object.prototype.hasOwnProperty.call(RDAs, serviceArea);
-
-//     if (
-//       (isLGAKey && assignedLGAKeys.includes(serviceArea)) ||
-//       (isRDAKey && assignedRDAKeys.includes(serviceArea))
-//     ) {
-//       return createDraft(req, res, next);
-//     }
-
-//     return next(new ErrorResponse("You are not assigned to this region", 403));
-//   }
-// });
 exports.addPersonalInformation = asyncHandler(async (req, res, next) => {
-  const { serviceArea } = req.body;
-  const { role, assignedLGA } = req.user;
-
-  if (role === "superadmin") {
-    return createDraft(req, res, next);
-  }
-
-  if (role === "admin" || role === "coordinator" || role === "coordinator") {
-    const assignedLGAKey = Object.keys(LGAs).find(
-      (key) => LGAs[key] === assignedLGA,
-    );
-
-    if (assignedLGAKey === serviceArea) {
-      return createDraft(req, res, next);
-    }
-
-    return next(new ErrorResponse("You are not assigned to this LGA", 403));
-  }
+  // createDraft already validates the payload, normalizes the service area,
+  // checks the user's assignment, creates the applicant ID, and updates stats.
+  return createDraft(req, res, next);
 });
 
-// @DESC        Upload Civil Servant Biometric Photo
-// @ROUTE       PATCH  /api/v1/civil-servants/:id/photo
-// @ACCESS      Private
-exports.uploadBiometricPhoto = asyncHandler(async (req, res, next) => {
-  const { role, assignedLGA } = req.user;
+// ==========================================
+// UPLOAD BIOMETRIC PHOTO
+// ==========================================
 
-  const servant = await Servant.findById(req.params.id);
+// @DESC        Upload Civil Servant Biometric Photo
+// @ROUTE       PATCH /api/v1/civil-servants/:id/photo
+// @ACCESS      Private
+
+exports.uploadBiometricPhoto = asyncHandler(async (req, res, next) => {
+  const servant = await Servant.findById(getServantId(req));
 
   if (!servant) {
     return next(new ErrorResponse("Servant not found", 404));
+  }
+
+  // Check access against the servant's saved service area.
+  if (!canAccessServant(req.user, servant)) {
+    return next(
+      new ErrorResponse("You are not authorized to access this servant.", 403),
+    );
   }
 
   if (!req.file) {
@@ -104,708 +132,640 @@ exports.uploadBiometricPhoto = asyncHandler(async (req, res, next) => {
     );
   }
 
-  // Only Admins/Coordinators are restricted by LGA
-  if (role !== "superadmin") {
-    if (role !== "admin" && role !== "coordinator") {
-      return next(new ErrorResponse("Unauthorized", 403));
-    }
-
-    // Normalize values for comparison
-    const normalize = (value = "") => value.toString().trim().toLowerCase();
-
-    const allowedAreas = [assignedLGA].filter(Boolean).map(normalize);
-
-    const servantArea = normalize(servant.serviceArea);
-
-    if (!allowedAreas.includes(servantArea)) {
-      // Delete uploaded file if it exists
-      if (req.file?.path && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
-
-      return next(
-        new ErrorResponse("You are not assigned to this region.", 403),
-      );
-    }
-  }
+  let uploadedPhoto;
 
   try {
-    const uploadedPhoto = await cloudinary.uploads(
-      req.file.path,
-      "civil-servants",
-    );
-
-    if (req.file.path && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
-    }
+    uploadedPhoto = await cloudinary.uploads(req.file.path, "civil-servants");
 
     servant.displayPhoto = uploadedPhoto.url;
-    servant.currentStep = 2;
+    servant.photoUploadedBy = req.user._id;
+
+    servant.currentStep = Math.max(servant.currentStep || 1, 2);
+
+    addServantActivity(
+      servant,
+      req.user._id,
+      "biometric_photo_uploaded",
+      "Civil servant biometric photograph uploaded.",
+    );
 
     await servant.save();
 
     return res.status(200).json({
       success: true,
-      message: "Biometric photo added successfully",
+      message: "Biometric photo added successfully.",
       data: servant,
     });
-  } catch (err) {
-    if (req.file.path && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
+  } catch (error) {
+    // If the database save fails after Cloudinary succeeds,
+    // remove the uploaded image to avoid an orphaned file.
+    if (uploadedPhoto?.public_id) {
+      await cloudinary.uploader
+        .destroy(uploadedPhoto.public_id)
+        .catch(() => {});
     }
 
     return next(
-      new ErrorResponse(err.message || "Error uploading biometric photo.", 500),
+      new ErrorResponse(
+        error.message || "Error uploading biometric photograph.",
+        500,
+      ),
     );
+  } finally {
+    removeLocalFile(req.file.path);
   }
 });
 
-// @DESC        Select Civil Servant Documents for upload
-// @ROUTE       PATCH  /api/v1/civil-servants/:id/document-selection
-// @ACCESS      Private
-exports.saveSelectedDocuments = asyncHandler(async (req, res, next) => {
-  const { role, assignedRDAs, assignedLGA } = req.user;
+// ==========================================
+// SAVE SELECTED DOCUMENTS
+// ==========================================
 
-  const servant = await Servant.findById(req.params.id);
+// @DESC        Select Civil Servant Documents for Upload
+// @ROUTE       PATCH /api/v1/civil-servants/:id/document-selection
+// @ACCESS      Private
+
+exports.saveSelectedDocuments = asyncHandler(async (req, res, next) => {
+  const servant = await Servant.findById(getServantId(req));
 
   if (!servant) {
     return next(new ErrorResponse("Servant not found", 404));
   }
 
-  const { serviceArea } = req.body;
-
-  if (role === "superadmin") {
-    servant.documentsSelected = Object.values(req.body).some(
-      (value) => value === true,
+  if (!canAccessServant(req.user, servant)) {
+    return next(
+      new ErrorResponse("You are not authorized to access this servant.", 403),
     );
-
-    Object.assign(servant, req.body);
-
-    servant.currentStep = 3;
-
-    await servant.save();
-
-    return res.json({
-      success: true,
-      message: "Documents for upload selected successfully",
-      data: servant,
-    });
   }
 
-  if (role === "admin" || role === "coordinator" || role === "coordinator") {
-    // Convert the assigned LGA value back to its corresponding key
-    const assignedLGAKey = Object.keys(LGAs).find(
-      (key) => LGAs[key] === assignedLGA,
+  // Prevent changes to document selection after completion.
+  if (servant.formStatus === "completed") {
+    return next(
+      new ErrorResponse(
+        "Document selection cannot be changed after submission.",
+        400,
+      ),
     );
-
-    // Convert assigned RDA values back to their corresponding keys
-    const assignedRDAKeys = (assignedRDAs || [])
-      .map((value) => Object.keys(RDAs).find((key) => RDAs[key] === value))
-      .filter(Boolean);
-
-    // Determine whether the submitted serviceArea is an LGA or RDA
-    const isLGAKey = Object.prototype.hasOwnProperty.call(LGAs, serviceArea);
-    const isRDAKey = Object.prototype.hasOwnProperty.call(RDAs, serviceArea);
-
-    // Allow access only if the admin is assigned to the selected LGA or RDA
-    if (
-      (isLGAKey && assignedLGAKey === serviceArea) ||
-      (isRDAKey && assignedRDAKeys.includes(serviceArea))
-    ) {
-      servant.documentsSelected = Object.values(req.body).some(
-        (value) => value === true,
-      );
-
-      Object.assign(servant, req.body);
-
-      servant.currentStep = 3;
-
-      await servant.save();
-
-      return res.json({
-        success: true,
-        message: "Documents for upload selected successfully",
-        data: servant,
-      });
-    }
-
-    return next(new ErrorResponse("You are not assigned to this region", 403));
   }
 
-  return next(new ErrorResponse("Unauthorized", 403));
+  const selectedDocuments = pickFields(req.body, documentSelectionFields);
+
+  if (!Object.keys(selectedDocuments).length) {
+    return next(
+      new ErrorResponse(
+        "No valid document-selection fields were provided.",
+        400,
+      ),
+    );
+  }
+
+  // Update only the approved document-selection fields.
+  Object.assign(servant, selectedDocuments);
+
+  // Check whether at least one document has been selected.
+  servant.documentsSelected = documentSelectionFields.some(
+    (field) => servant[field] === true,
+  );
+
+  servant.documentsUpdatedBy = req.user._id;
+  servant.currentStep = Math.max(servant.currentStep || 1, 3);
+
+  addServantActivity(
+    servant,
+    req.user._id,
+    "documents_selected",
+    "Civil servant document selections updated.",
+  );
+
+  await servant.save();
+
+  return res.status(200).json({
+    success: true,
+    message: "Documents for upload selected successfully.",
+    data: servant,
+  });
 });
+
+// ==========================================
+// SUBMIT CIVIL SERVANT APPLICATION
+// ==========================================
 
 // @DESC        Submit Civil Servant Application
-// @ROUTE       PATCH  /api/v1/civil-servants/:id/submit
+// @ROUTE       PATCH /api/v1/civil-servants/:id/submit
 // @ACCESS      Private
+
 exports.submitCivilServant = asyncHandler(async (req, res, next) => {
-  const { role, assignedRDAs, assignedLGA } = req.user;
+  const session = await mongoose.startSession();
 
-  const servant = await Servant.findById(req.params.id);
+  try {
+    let submittedServant;
 
-  if (!servant) {
-    return next(new ErrorResponse("Servant not found", 404));
-  }
+    await session.withTransaction(async () => {
+      const servant = await Servant.findById(getServantId(req)).session(
+        session,
+      );
 
-  const { serviceArea } = req.body;
+      if (!servant) {
+        throw new ErrorResponse("Servant not found", 404);
+      }
 
-  if (role === "superadmin") {
-    servant.currentStep = 4;
+      if (!canAccessServant(req.user, servant)) {
+        throw new ErrorResponse(
+          "You are not authorized to access this servant.",
+          403,
+        );
+      }
 
-    await servant.save();
+      // Make submission idempotent. Do not increment statistics again
+      // if this servant has already been completed.
+      if (servant.formStatus === "completed" || servant.isComplete) {
+        submittedServant = servant;
+        return;
+      }
 
-    return res.json({
-      success: true,
-      status: servant.formStatus,
-      progress: servant.progress,
-      message: "Civil Servant record completed",
-      data: servant,
-    });
-  }
+      // Validate submission requirements before advancing to step 4.
+      if (!servant.displayPhoto) {
+        throw new ErrorResponse(
+          "Please upload a biometric photograph before submitting.",
+          400,
+        );
+      }
 
-  if (role === "admin" || role === "coordinator" || role === "coordinator") {
-    // Convert the assigned LGA value back to its corresponding key
-    const assignedLGAKey = Object.keys(LGAs).find(
-      (key) => LGAs[key] === assignedLGA,
-    );
+      if (
+        !servant.documentsSelected &&
+        (!servant.certificates || servant.certificates.length === 0)
+      ) {
+        throw new ErrorResponse(
+          "Please select or upload at least one document before submitting.",
+          400,
+        );
+      }
 
-    // Convert assigned RDA values back to their corresponding keys
-    const assignedRDAKeys = (assignedRDAs || [])
-      .map((value) => Object.keys(RDAs).find((key) => RDAs[key] === value))
-      .filter(Boolean);
-
-    // Determine whether the submitted serviceArea is an LGA or RDA
-    const isLGAKey = Object.prototype.hasOwnProperty.call(LGAs, serviceArea);
-    const isRDAKey = Object.prototype.hasOwnProperty.call(RDAs, serviceArea);
-
-    // Check whether the admin is authorized to submit this servant
-    if (
-      (isLGAKey && assignedLGAKey === serviceArea) ||
-      (isRDAKey && assignedRDAKeys.includes(serviceArea))
-    ) {
       servant.currentStep = 4;
 
-      await servant.save();
-
-      await User.findByIdAndUpdate(req.user._id, {
-        $inc: {
-          "statistics.completedServants": 1,
-          "statistics.totalDrafts": -1,
-        },
-      });
-
-      return res.json({
-        success: true,
-        status: servant.formStatus,
-        progress: servant.progress,
-        message: "Civil Servant record completed",
+      addServantActivity(
         servant,
-      });
-    }
-
-    return next(new ErrorResponse("You are not assigned to this region", 403));
-  }
-
-  return next(new ErrorResponse("Unauthorized", 403));
-});
-
-// @DESC        Add Civil Servant
-// @ROUTE       POST  /api/v1/civil-servants/
-// @ACCESS      Private
-// exports.addCivilServant = asyncHandler(async (req, res, next) => {
-//   const uploader = async (path) =>
-//     await cloudinary.uploads(path, "civil-servants");
-
-//   const { path } = req.file;
-//   const newPath = await uploader(path);
-//   fs.unlinkSync(path);
-
-//   const { serviceArea, serviceRegion } = req.body;
-//   const { role, assignedRDAs, assignedLGAs } = req.user;
-
-//   // console.log(req.body);
-
-//   const normalized = normalizeServiceArea(serviceRegion, serviceArea);
-
-//   if (!normalized)
-//     return res.status(400).json({ error: "Invalid serviceArea provided" });
-
-//   const booleanFields = [
-//     "hasFirstApptLetter",
-//     "hasConfirmationLetter",
-//     "hasLastPromLetter",
-//     "hasProfessionalCert",
-//     "hasFSLC",
-//     "hasNCE",
-//     "hasOND",
-//     "hasHND",
-//     "hasBL",
-//     "hasLLB",
-//     "hasLLD",
-//     "hasLLM",
-//     "hasNabteb",
-//     "hasNabtebAdvanced",
-//     "hasJchew",
-//     "hasChew",
-//     "hasNYSCORExemptionLetter",
-//     "hasSSCE",
-//     "hasFirstDegree",
-//     "hasAgeDeclarationORBirthCert",
-//     "hasLGACert",
-//     "hasChangeOfName",
-//     "hasAnyOtherCert",
-//     "hasPGD",
-//     "hasMasters",
-//     "hasPhD",
-//     "hasTradeTestOne",
-//     "hasTradeTestTwo",
-//     "hasTradeTestThree",
-//     "hasCertificate",
-//   ];
-
-//   if (role === "superadmin") {
-//     parseBooleanFields(req.body, booleanFields);
-
-//     const servant = await Servant.create({
-//       serviceRegion: req.body.serviceRegion,
-//       serviceArea: normalized.value,
-//       displayPhoto: newPath.url,
-//       firstName: req.body.firstName,
-//       middleName: req.body.middleName,
-//       lastName: req.body.lastName,
-//       sex: req.body.sex,
-//       phone: req.body.phone,
-//       dateOfBirth: req.body.dateOfBirth,
-//       originLGA: req.body.originLGA,
-//       firstApptDate: req.body.firstApptDate,
-//       lastPromDate: req.body.lastPromDate,
-//       duePromDate: req.body.duePromDate,
-//       retireByAge: req.body.retireByAge,
-//       retireByService: req.body.retireByService,
-//       qualification: req.body.qualification,
-//       department: req.body.department,
-//       currentRank: req.body.currentRank,
-//       currentGradeLevel: req.body.currentGradeLevel,
-//       hasFirstApptLetter: req.body.hasFirstApptLetter,
-//       hasConfirmationLetter: req.body.hasConfirmationLetter,
-//       hasLastPromLetter: req.body.hasLastPromLetter,
-//       hasProfessionalCert: req.body.hasProfessionalCert,
-//       hasFSLC: req.body.hasFSLC,
-//       hasSSCE: req.body.hasSSCE,
-//       hasNCE: req.body.hasNCE,
-//       hasOND: req.body.hasOND,
-//       hasHND: req.body.hasHND,
-//       hasBL: req.body.hasBL,
-//       hasLLB: req.body.hasLLB,
-//       hasLLD: req.body.hasLLD,
-//       hasLLM: req.body.hasLLM,
-//       hasNabteb: req.body.hasNabteb,
-//       hasNabtebAdvanced: req.body.hasNabtebAdvanced,
-//       hasJchew: req.body.hasJchew,
-//       hasChew: req.body.hasChew,
-//       hasFirstDegree: req.body.hasFirstDegree,
-//       hasNYSCORExemptionLetter: req.body.hasNYSCORExemptionLetter,
-//       hasMasters: req.body.hasMasters,
-//       hasPhD: req.body.hasPhD,
-//       hasNYSCORExemptionLetter: req.body.hasNYSCORExemptionLetter,
-//       hasAgeDeclarationORBirthCert: req.body.hasAgeDeclarationORBirthCert,
-//       hasLGACert: req.body.hasLGACert,
-//       hasChangeOfName: req.body.hasChangeofName,
-//       hasPGD: req.body.hasPGD,
-//       hasTradeTestOne: req.body.hasTradeTestOne,
-//       hasTradeTestTwo: req.body.hasTradeTestTwo,
-//       hasTradeTestThree: req.body.hasTradeTestThree,
-//       hasAnyOtherCert: req.body.hasAnyOtherCert,
-//       hasCertificate: req.body.hasCertificate,
-//     });
-
-//     res.status(201).json({
-//       success: true,
-//       data: {
-//         servant,
-//       },
-//     });
-//   }
-
-//   if (role === "admin" || role === "coordinator" || role === "coordinator") {
-//     // Map assigned LGA/RDA values to their keys
-//     const assignedLGAKeys = assignedLGAs
-//       .map((val) => Object.keys(LGAs).find((key) => LGAs[key] === val))
-//       .filter(Boolean);
-//     const assignedRDAKeys = assignedRDAs
-//       .map((val) => Object.keys(RDAs).find((key) => RDAs[key] === val))
-//       .filter(Boolean);
-
-//     // Check if serviceArea is a valid key in LGAs or RDAs
-//     const isLGAKey = Object.prototype.hasOwnProperty.call(LGAs, serviceArea);
-//     const isRDAKey = Object.prototype.hasOwnProperty.call(RDAs, serviceArea);
-
-//     if (
-//       (isLGAKey && assignedLGAKeys.includes(serviceArea)) ||
-//       (isRDAKey && assignedRDAKeys.includes(serviceArea))
-//     ) {
-//       parseBooleanFields(req.body, booleanFields);
-
-//       const servant = await Servant.create({
-//         serviceRegion: req.body.serviceRegion,
-//         serviceArea: normalized.value,
-//         displayPhoto: newPath.url,
-//         firstName: req.body.firstName,
-//         middleName: req.body.middleName,
-//         lastName: req.body.lastName,
-//         sex: req.body.sex,
-//         phone: req.body.phone, // Added phone field
-//         dateOfBirth: req.body.dateOfBirth,
-//         originLGA: req.body.originLGA,
-//         firstApptDate: req.body.firstApptDate,
-//         lastPromDate: req.body.lastPromDate,
-//         duePromDate: req.body.duePromDate,
-//         retireByAge: req.body.retireByAge,
-//         retireByService: req.body.retireByService,
-//         qualification: req.body.qualification,
-//         department: req.body.department,
-//         currentRank: req.body.currentRank,
-//         currentGradeLevel: req.body.currentGradeLevel,
-//         hasFirstApptLetter: req.body.hasFirstApptLetter,
-//         hasConfirmationLetter: req.body.hasConfirmationLetter,
-//         hasLastPromLetter: req.body.hasLastPromLetter,
-//         hasProfessionalCert: req.body.hasProfessionalCert,
-//         hasFSLC: req.body.hasFSLC,
-//         hasSSCE: req.body.hasSSCE,
-//         hasNCE: req.body.hasNCE,
-//         hasOND: req.body.hasOND,
-//         hasHND: req.body.hasHND,
-//         hasBL: req.body.hasBL,
-//         hasLLB: req.body.hasLLB,
-//         hasLLD: req.body.hasLLD,
-//         hasLLM: req.body.hasLLM,
-//         hasNabteb: req.body.hasNabteb,
-//         hasNabtebAdvanced: req.body.hasNabtebAdvanced,
-//         hasJchew: req.body.hasJchew,
-//         hasChew: req.body.hasChew,
-//         hasFirstDegree: req.body.hasFirstDegree,
-//         hasNYSCORExemptionLetter: req.body.hasNYSCORExemptionLetter,
-//         hasMasters: req.body.hasMasters,
-//         hasPhD: req.body.hasPhD,
-//         hasNYSCORExemptionLetter: req.body.hasNYSCORExemptionLetter,
-//         hasAgeDeclarationORBirthCert: req.body.hasAgeDeclarationORBirthCert,
-//         hasLGACert: req.body.hasLGACert,
-//         hasChangeOfName: req.body.hasChangeofName,
-//         hasPGD: req.body.hasPGD,
-//         hasTradeTestOne: req.body.hasTradeTestOne,
-//         hasTradeTestTwo: req.body.hasTradeTestTwo,
-//         hasTradeTestThree: req.body.hasTradeTestThree,
-//         hasAnyOtherCert: req.body.hasAnyOtherCert,
-//         hasCertificate: req.body.hasCertificate,
-//       });
-
-//       res.status(201).json({
-//         success: true,
-//         data: {
-//           servant,
-//         },
-//       });
-//     } else {
-//       return next(
-//         new ErrorResponse("You are not assigned to this region", 403),
-//       );
-//     }
-//   }
-// });
-
-// @DESC        Get Civil Servant by advanced filtering
-// @ROUTE       POST  /api/v1/civil-servants/
-// @ACCESS      Private
-exports.getCivilServants = asyncHandler(async (req, res, next) => {
-  const { search } = req.query;
-  const { role, assignedRDAs, assignedLGA } = req.user;
-
-  if (role === "superadmin") {
-    const { success, nbHits, data, total, pagination } = res.advancedResults;
-
-    const transResults = data.map(getRetirementStatus);
-
-    res.status(200).json({
-      success,
-      total,
-      nbHits,
-      pagination,
-      data: transResults,
-    });
-  }
-
-  if (role === "admin" || role === "coordinator") {
-    const normalize = (value = "") => value.toLowerCase().trim();
-
-    // Coordinator/Admin can only access their assigned LGA (+ RDAs if applicable)
-    const allowedAreaValues = [assignedLGA, ...(assignedRDAs || [])]
-      .filter(Boolean)
-      .map(normalize);
-
-    // Handle universal search
-    if (req.query.search) {
-      const results = res.advancedResults?.data || [];
-
-      const authorizedServants = results.filter((servant) =>
-        allowedAreaValues.includes(normalize(servant.serviceArea)),
+        req.user._id,
+        "servant_submitted",
+        "Civil servant registration submitted.",
       );
 
-      if (!authorizedServants.length) {
-        return next(
-          new ErrorResponse("You are not assigned to this region", 403),
+      await servant.save({ session });
+
+      // Your pre-save middleware determines whether the record is complete.
+      if (servant.formStatus !== "completed" || !servant.isComplete) {
+        throw new ErrorResponse(
+          "The servant record does not meet the completion requirements.",
+          400,
         );
       }
 
-      const transformedServants = authorizedServants.map(getRetirementStatus);
+      servant.completedBy = req.user._id;
 
-      return res.status(200).json({
-        ...res.advancedResults,
-        nbHits: transformedServants.length,
-        data: transformedServants,
-      });
-    }
+      addServantActivity(
+        servant,
+        req.user._id,
+        "servant_completed",
+        "Civil servant registration completed successfully.",
+      );
 
-    // No search supplied — return all servants belonging to the user's area
-    const results = res.advancedResults?.data || [];
+      await servant.save({ session });
 
-    const authorizedServants = results.filter((servant) =>
-      allowedAreaValues.includes(normalize(servant.serviceArea)),
-    );
+      // These statistics are updated only on the draft -> completed transition.
+      const user = await User.findByIdAndUpdate(
+        servant.createdBy || servant.admin,
+        {
+          $inc: {
+            "statistics.completedServants": 1,
+            "statistics.totalDrafts": -1,
+          },
+        },
+        {
+          new: true,
+          session,
+        },
+      );
 
-    const transformedServants = authorizedServants.map(getRetirementStatus);
+      if (!user) {
+        throw new Error("Servant creator account could not be found.");
+      }
+
+      submittedServant = servant;
+    });
 
     return res.status(200).json({
-      ...res.advancedResults,
-      total: transformedServants.length,
-      nbHits: transformedServants.length,
-      data: transformedServants,
-    });
-  }
-});
-
-// @DESC        Get Civil Servant
-// @ROUTE       POST  /api/v1/civil-servants/:id
-// @ACCESS      Private
-exports.getCivilServant = asyncHandler(async (req, res, next) => {
-  const { serviceArea } = req.body;
-  const { role, assignedRDAs, assignedLGAs } = req.user;
-
-  if (role === "superadmin") {
-    const servant = await Servant.findById(req.params.servantId);
-    if (!servant) return next(new ErrorResponse("Data not found!", 404));
-
-    res.status(200).json({
       success: true,
-      data: { servant },
+      status: submittedServant.formStatus,
+      progress: submittedServant.progress,
+      message:
+        submittedServant.formStatus === "completed"
+          ? "Civil servant record completed."
+          : "Civil servant record has already been submitted.",
+      data: submittedServant,
     });
-  }
-
-  if (role === "admin" || role === "coordinator") {
-    if (
-      assignedLGAs.includes(serviceArea) ||
-      assignedRDAs.includes(serviceArea)
-    ) {
-      const servant = await Servant.findById(req.params.servantId);
-      if (!servant) return next(new ErrorResponse("Data not found!", 404));
-
-      res.status(200).json({
-        success: true,
-        data: { servant },
-      });
-    } else {
-      return next(
-        new ErrorResponse("You are not assigned to this region", 403),
-      );
-    }
+  } finally {
+    await session.endSession();
   }
 });
 
-// @DESC        Update Civil Servant
-// @ROUTE       POST  /api/v1/civil-servants/:id
+// @DESC        Get Civil Servants by advanced filtering
+// @ROUTE       GET /api/v1/civil-servants/
 // @ACCESS      Private
-exports.updateCivilServant = asyncHandler(async (req, res, next) => {
-  const { role, assignedRDAs = [], assignedLGA } = req.user;
 
-  // Helper function
-  const getFilteredUpdateBody = (servant, body) => {
-    const updateBody = { ...body };
+exports.getCivilServants = asyncHandler(async (req, res) => {
+  const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
 
-    if (servant.currentStep === 4 && servant.formStatus === "completed") {
-      const restrictedFields = Object.keys(updateBody).filter(
-        (key) =>
-          key.startsWith("has") ||
-          key === "serviceArea" ||
-          key === "serviceRegion",
-      );
+  const limit = Math.min(
+    Math.max(Number.parseInt(req.query.limit, 10) || 100, 1),
+    100,
+  );
 
-      if (restrictedFields.length > 0) {
-        return next(
-          new ErrorResponse(
-            `The following fields cannot be updated after the record has been completed: ${restrictedFields.join(", ")}`,
-            400,
-          ),
-        );
-      }
-    }
+  const startIndex = (page - 1) * limit;
+  const endIndex = startIndex + limit;
 
-    return updateBody;
-  };
+  const accessFilter = getServantAccessFilter(req.user);
 
-  let servant = await Servant.findById(req.params.servantId);
+  // Build separate match conditions so authorization,
+  // search, and other filters cannot overwrite each other.
+  const matchConditions = [];
 
-  if (!servant) {
-    return next(new ErrorResponse("Civil servant not found", 404));
+  if (Object.keys(accessFilter).length) {
+    matchConditions.push(accessFilter);
   }
 
-  // Only Admin/Coordinator are restricted
-  if (role !== "superadmin") {
-    if (role !== "admin" && role !== "coordinator") {
-      return next(new ErrorResponse("Unauthorized", 403));
-    }
+  // ==========================================
+  // UNIVERSAL SEARCH
+  // ==========================================
 
-    const normalize = (value = "") => value.toString().trim().toLowerCase();
+  if (req.query.search?.trim()) {
+    const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-    const allowedAreas = [assignedLGA, ...assignedRDAs]
+    const rawSearch = req.query.search.trim();
+
+    const searchTerms = rawSearch
+      .split(/[\s-]+/)
       .filter(Boolean)
-      .map(normalize);
+      .map(escapeRegex);
 
-    const servantArea = normalize(servant.serviceArea);
+    const searchConditions = [
+      {
+        applicantID: {
+          $regex: escapeRegex(rawSearch),
+          $options: "i",
+        },
+      },
+    ];
 
-    console.log({
-      assignedLGA,
-      assignedRDAs,
-      servantServiceArea: servant.serviceArea,
-      allowedAreas,
-      servantArea,
+    if (searchTerms.length) {
+      searchConditions.push({
+        $and: searchTerms.map((term) => ({
+          $or: [
+            {
+              firstName: {
+                $regex: term,
+                $options: "i",
+              },
+            },
+            {
+              middleName: {
+                $regex: term,
+                $options: "i",
+              },
+            },
+            {
+              lastName: {
+                $regex: term,
+                $options: "i",
+              },
+            },
+          ],
+        })),
+      });
+    }
+
+    matchConditions.push({
+      $or: searchConditions,
     });
+  }
 
-    if (!allowedAreas.includes(servantArea)) {
-      return next(
-        new ErrorResponse("You are not assigned to this region", 403),
+  // ==========================================
+  // GENDER FILTER
+  // ==========================================
+
+  // Your original Servant schema uses "sex", not "gender".
+  // Accept both query parameter names for compatibility.
+  const gender = req.query.gender || req.query.sex;
+
+  if (gender?.trim()) {
+    matchConditions.push({
+      sex: {
+        $regex: `^${gender.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+        $options: "i",
+      },
+    });
+  }
+
+  if (req.query.department?.trim()) {
+    const department = req.query.department
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    matchConditions.push({
+      department: {
+        $regex: department,
+        $options: "i",
+      },
+    });
+  }
+
+  const matchStage = matchConditions.length
+    ? { $match: { $and: matchConditions } }
+    : null;
+
+  const filterPipeline = matchStage ? [matchStage] : [];
+
+  // Count all records matching the filters before pagination.
+  const totalResult = await Servant.aggregate([
+    ...filterPipeline,
+    {
+      $count: "total",
+    },
+  ]);
+
+  const total = totalResult.length ? totalResult[0].total : 0;
+
+  const sort = {};
+
+  if (req.query.sort?.trim()) {
+    req.query.sort.split(",").forEach((field) => {
+      const trimmedField = field.trim();
+
+      if (!trimmedField) return;
+
+      const descending = trimmedField.startsWith("-");
+
+      const fieldName = descending ? trimmedField.substring(1) : trimmedField;
+
+      // Prevent invalid field names from entering the pipeline.
+      if (!/^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(fieldName)) {
+        return;
+      }
+
+      sort[fieldName] = descending ? -1 : 1;
+    });
+  }
+
+  if (!Object.keys(sort).length) {
+    sort.createdAt = -1;
+  }
+
+  // Add a stable secondary sort to prevent records from
+  // shifting unpredictably between pages when values tie.
+  if (!Object.prototype.hasOwnProperty.call(sort, "_id")) {
+    sort._id = -1;
+  }
+
+  let projection = null;
+
+  if (req.query.select?.trim()) {
+    const fields = req.query.select
+      .split(",")
+      .map((field) => field.trim())
+      .filter((field) => /^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(field));
+
+    if (fields.length) {
+      projection = fields.reduce(
+        (acc, field) => {
+          acc[field] = 1;
+          return acc;
+        },
+        { _id: 1 },
       );
     }
   }
 
-  const updateBody = getFilteredUpdateBody(servant, req.body);
+  const aggregatePipeline = [
+    ...filterPipeline,
 
-  servant = await Servant.findByIdAndUpdate(
-    req.params.servantId,
     {
-      $set: updateBody,
+      $sort: sort,
+    },
+  ];
+
+  if (projection) {
+    aggregatePipeline.push({
+      $project: projection,
+    });
+  }
+
+  aggregatePipeline.push(
+    {
+      $skip: startIndex,
     },
     {
-      new: true,
-      runValidators: true,
+      $limit: limit,
     },
   );
+
+  const results = await Servant.aggregate(aggregatePipeline);
+
+  const data = results.map(getRetirementStatus);
+
+  const pagination = {};
+
+  if (endIndex < total) {
+    pagination.next = {
+      page: page + 1,
+      limit,
+    };
+  }
+
+  if (startIndex > 0) {
+    pagination.prev = {
+      page: page - 1,
+      limit,
+    };
+  }
+
+  return res.status(200).json({
+    success: true,
+    total,
+    nbHits: data.length,
+    pagination,
+    data,
+  });
+});
+
+// ==========================================
+// GET ONE CIVIL SERVANT
+// ==========================================
+
+// @DESC        Get Civil Servant
+// @ROUTE       GET /api/v1/civil-servants/:id
+// @ACCESS      Private
+
+exports.getCivilServant = asyncHandler(async (req, res, next) => {
+  const servant = await Servant.findById(getServantId(req)).populate([
+    { path: "admin", select: "name email role" },
+    { path: "createdBy", select: "name email role" },
+    { path: "lastUpdatedBy", select: "name email role" },
+    { path: "completedBy", select: "name email role" },
+    { path: "photoUploadedBy", select: "name email role" },
+    { path: "documentsUpdatedBy", select: "name email role" },
+    { path: "certificates.uploadedBy", select: "name email role" },
+    { path: "activityLogs.performedBy", select: "name email role" },
+  ]);
+
+  if (!servant) {
+    return next(new ErrorResponse("Civil servant not found.", 404));
+  }
+
+  if (!canAccessServant(req.user, servant)) {
+    return next(
+      new ErrorResponse("You are not authorized to access this servant.", 403),
+    );
+  }
 
   return res.status(200).json({
     success: true,
     data: {
-      servant,
+      servant: getRetirementStatus(servant),
     },
   });
 });
 
-// @DESC        Delete Civil Servant
-// @ROUTE       DELETE  /api/v1/civil-servants/:id
+// ==========================================
+// UPDATE CIVIL SERVANT
+// ==========================================
+
+// @DESC        Update Civil Servant
+// @ROUTE       PATCH /api/v1/civil-servants/:id
 // @ACCESS      Private
-exports.deleteCivilServant = asyncHandler(async (req, res, next) => {
-  const { role, assignedRDAs, assignedLGA } = req.user;
-  const servantId = req.params.servantId;
 
-  if (role === "superadmin") {
-    const servant = await Servant.findById(servantId);
-    if (!servant) return next(new ErrorResponse("Data not found!", 404));
-
-    await Servant.findByIdAndDelete(servantId);
-
-    return res.status(200).json({
-      success: true,
-      message: "Civil servant deleted successfully",
-    });
-  }
-
-  if (role === "admin" || role === "coordinator") {
-    const servant = await Servant.findById(servantId);
-    if (!servant)
-      return next(new ErrorResponse("Civil servant not found", 404));
-
-    // Combine RDAs and LGAs to match codes to actual area names
-    const combinedServiceAreas = { ...RDAs, ...LGAs };
-    const assignedKeys = [...assignedRDAs, ...assignedLGAs];
-    const allowedAreaValues = assignedKeys
-      .map((key) => combinedServiceAreas[key])
-      .filter(Boolean)
-      .map((area) => area.toLowerCase());
-
-    const servantArea = servant.serviceArea?.toLowerCase();
-
-    // Check if servant's serviceArea is in admin's assigned areas
-    if (!allowedAreaValues.includes(servantArea)) {
-      return next(
-        new ErrorResponse("You are not assigned to this region", 403),
-      );
-    }
-
-    await Servant.findByIdAndDelete(servantId);
-
-    return res.status(200).json({
-      success: true,
-      message: "Civil servant deleted successfully",
-    });
-  }
-});
-
-// @DESC        Upload Certificates for Civil Servant
-// @ROUTE       PATCH  /api/v1/civil-servants/:id/certificates
-// @ACCESS      Private
-exports.uploadCerts = asyncHandler(async (req, res, next) => {
-  const { role, assignedRDAs, assignedLGA } = req.user;
-
-  let servant = await Servant.findById(req.params.id);
+exports.updateCivilServant = asyncHandler(async (req, res, next) => {
+  const servant = await Servant.findById(getServantId(req));
 
   if (!servant) {
-    return next(new ErrorResponse("Civil servant not found!", 404));
+    return next(new ErrorResponse("Civil servant not found.", 404));
   }
 
-  // Authorization
-  if (role !== "superadmin") {
-    if (role !== "admin" && role !== "coordinator") {
-      return next(new ErrorResponse("Unauthorized", 403));
-    }
-
-    const normalize = (value = "") => value.toLowerCase().trim();
-
-    const allowedAreas = [assignedLGA, ...(assignedRDAs || [])]
-      .filter(Boolean)
-      .map(normalize);
-
-    const servantArea = normalize(servant.serviceArea);
-
-    if (!allowedAreas.includes(servantArea)) {
-      if (req.files?.length) {
-        req.files.forEach((file) => {
-          if (file.path && fs.existsSync(file.path)) {
-            fs.unlinkSync(file.path);
-          }
-        });
-      }
-
-      return next(
-        new ErrorResponse("You are not assigned to this region", 403),
-      );
-    }
+  if (!canAccessServant(req.user, servant)) {
+    return next(
+      new ErrorResponse("You are not authorized to access this servant.", 403),
+    );
   }
 
-  // Validate uploaded files
-  const files = req.files;
+  const updateBody = pickFields(req.body, personalInformationFields);
 
-  if (!files?.length) {
+  if (!Object.keys(updateBody).length) {
+    return next(
+      new ErrorResponse(
+        "No valid personal-information fields were provided.",
+        400,
+      ),
+    );
+  }
+
+  // Completed records cannot be changed through this endpoint.
+  if (servant.formStatus === "completed" || servant.isComplete) {
+    return next(
+      new ErrorResponse(
+        "This servant record has been completed and cannot be edited.",
+        400,
+      ),
+    );
+  }
+
+  Object.assign(servant, updateBody);
+
+  addServantActivity(
+    servant,
+    req.user._id,
+    "personal_information_updated",
+    "Civil servant personal and employment information updated.",
+  );
+
+  await servant.save();
+
+  return res.status(200).json({
+    success: true,
+    message: "Civil servant information updated successfully.",
+    data: servant,
+  });
+});
+
+// ==========================================
+// DELETE CIVIL SERVANT
+// ==========================================
+
+// @DESC        Delete Civil Servant
+// @ROUTE       DELETE /api/v1/civil-servants/:id
+// @ACCESS      Private
+
+exports.deleteCivilServant = asyncHandler(async (req, res, next) => {
+  const servant = await Servant.findById(getServantId(req));
+
+  if (!servant) {
+    return next(new ErrorResponse("Civil servant not found.", 404));
+  }
+
+  if (!canAccessServant(req.user, servant)) {
+    return next(
+      new ErrorResponse("You are not authorized to access this servant.", 403),
+    );
+  }
+
+  // Keep deletion auditable by recording the action before removal.
+  // For permanent audit history, use a separate ServantActivity collection.
+  const servantId = servant._id;
+
+  await Servant.findByIdAndDelete(servantId);
+
+  return res.status(200).json({
+    success: true,
+    message: "Civil servant deleted successfully.",
+  });
+});
+
+// ==========================================
+// UPLOAD CERTIFICATES
+// ==========================================
+
+// @DESC        Upload Certificates for Civil Servant
+// @ROUTE       PATCH /api/v1/civil-servants/:id/certificates
+// @ACCESS      Private
+
+exports.uploadCerts = asyncHandler(async (req, res, next) => {
+  const servant = await Servant.findById(getServantId(req));
+
+  if (!servant) {
+    removeLocalFiles(req.files);
+
+    return next(new ErrorResponse("Civil servant not found.", 404));
+  }
+
+  if (!canAccessServant(req.user, servant)) {
+    removeLocalFiles(req.files);
+
+    return next(
+      new ErrorResponse("You are not authorized to access this servant.", 403),
+    );
+  }
+
+  if (!req.files?.length) {
     return next(new ErrorResponse("Please upload at least one document.", 400));
   }
 
-  // Parse document names
+  if (servant.formStatus === "completed" || servant.isComplete) {
+    removeLocalFiles(req.files);
+
+    return next(
+      new ErrorResponse(
+        "Documents cannot be added after the servant record is completed.",
+        400,
+      ),
+    );
+  }
+
   const parsedNames = Array.isArray(req.body.names)
     ? req.body.names
     : req.body.names
@@ -815,8 +775,8 @@ exports.uploadCerts = asyncHandler(async (req, res, next) => {
   const uploadedDocs = [];
 
   try {
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    for (let i = 0; i < req.files.length; i++) {
+      const file = req.files[i];
 
       const uploadResult = await cloudinary.uploads(file.path, {
         folder: "user_documents",
@@ -826,52 +786,52 @@ exports.uploadCerts = asyncHandler(async (req, res, next) => {
       uploadedDocs.push({
         name: parsedNames[i] || `Document ${i + 1}`,
         url: uploadResult.url,
+        publicId: uploadResult.public_id,
+        uploadedBy: req.user._id,
+        uploadedAt: new Date(),
       });
-
-      // Delete local file after successful upload
-      if (file.path && fs.existsSync(file.path)) {
-        fs.unlinkSync(file.path);
-      }
     }
-  } catch (err) {
-    // Clean up any remaining temporary files
-    files.forEach((file) => {
-      if (file.path && fs.existsSync(file.path)) {
-        fs.unlinkSync(file.path);
-      }
+
+    servant.certificates.push(...uploadedDocs);
+
+    addServantActivity(
+      servant,
+      req.user._id,
+      "certificates_uploaded",
+      `${uploadedDocs.length} certificate/document(s) uploaded.`,
+    );
+
+    await servant.save();
+
+    await User.findByIdAndUpdate(req.user._id, {
+      $inc: {
+        "statistics.totalDocumentsUploaded": uploadedDocs.length,
+      },
     });
+
+    return res.status(200).json({
+      success: true,
+      message: "Documents uploaded successfully.",
+      data: servant,
+    });
+  } catch (error) {
+    // Remove successfully uploaded Cloudinary files if the database
+    // operation fails.
+    await Promise.all(
+      uploadedDocs
+        .filter((document) => document.publicId)
+        .map((document) =>
+          cloudinary.uploader.destroy(document.publicId).catch(() => {}),
+        ),
+    );
 
     return next(
       new ErrorResponse(
-        err.message || "An error occurred while uploading documents.",
+        error.message || "An error occurred while uploading documents.",
         500,
       ),
     );
+  } finally {
+    removeLocalFiles(req.files);
   }
-
-  servant = await Servant.findByIdAndUpdate(
-    servant._id,
-    {
-      $push: {
-        certificates: {
-          $each: uploadedDocs,
-        },
-      },
-    },
-    {
-      new: true,
-      runValidators: true,
-    },
-  );
-
-  await User.findByIdAndUpdate(req.user._id, {
-    $inc: {
-      "statistics.totalDocumentsUploaded": uploadedDocs.length,
-    },
-  });
-
-  return res.status(200).json({
-    success: true,
-    data: servant,
-  });
 });

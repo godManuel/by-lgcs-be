@@ -32,7 +32,7 @@ exports.sendEmail = async (to, subject, template, context) => {
   );
 
   const mailOptions = {
-    from: `${process.env.AUTH_EMAIL}`,
+    from: `${process.env.FROM_NAME} <${process.env.AUTH_EMAIL}>`,
     to: to,
     subject: subject,
     template: template,

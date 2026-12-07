@@ -52,6 +52,12 @@ const userSchema = new mongoose.Schema({
     //   message: "assignedLGAs must contain at least one value!",
     // },
   },
+  admins: [
+    {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+  ],
   coordinators: [
     {
       type: mongoose.Schema.Types.ObjectId,

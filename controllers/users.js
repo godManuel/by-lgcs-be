@@ -162,6 +162,16 @@ exports.addAdmin = asyncHandler(async (req, res, next) => {
     role: "admin",
   });
 
+  await User.findByIdAndUpdate(
+    req.user._id,
+    {
+      $push: {
+        admins: user._id,
+      },
+    },
+    { new: true },
+  );
+
   try {
     await sendEmail(user.email, "Invitation as Admin", "invite-admin", {
       name: user.firstName,

@@ -12,12 +12,20 @@ const {
   getCivilServants,
   updateCivilServant,
   uploadCerts,
+  getActivityLogs,
 } = require("../controllers/servants");
 
 const { protect, authorize } = require("../middlewares/auth");
 
 const advancedResults = require("../middlewares/advancedResults");
 const Servant = require("../models/Servant");
+
+router.get(
+  "/activity-logs",
+  protect,
+  authorize("superadmin", "admin"),
+  getActivityLogs,
+);
 
 /**
  * @swagger

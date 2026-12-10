@@ -10,6 +10,8 @@ const { canAccessServiceArea } = require("./servantHelpers");
 
 const { normalizeServiceArea } = require("./normalizeServiceArea");
 
+const escapeRegex = require("./escapeRegex");
+
 exports.createDraft = async (req, res, next) => {
   const session = await mongoose.startSession();
 
@@ -52,6 +54,50 @@ exports.createDraft = async (req, res, next) => {
         success: false,
         message:
           "You are not authorized to register a servant in this service area.",
+      });
+    }
+
+    const firstName = payload.firstName?.trim();
+    const middleName = payload.middleName?.trim() || "";
+    const lastName = payload.lastName?.trim();
+
+    if (!firstName || !lastName) {
+      return res.status(400).json({
+        success: false,
+        message: "First name and last name are required.",
+      });
+    }
+
+    const existingServant = await Servant.findOne({
+      firstName: {
+        $regex: `^${escapeRegex(firstName)}$`,
+        $options: "i",
+      },
+      middleName: {
+        $regex: `^${escapeRegex(middleName)}$`,
+        $options: "i",
+      },
+      lastName: {
+        $regex: `^${escapeRegex(lastName)}$`,
+        $options: "i",
+      },
+      serviceRegion,
+      serviceArea: normalizedServiceArea,
+    });
+
+    if (existingServant) {
+      const hasCertificates =
+        Array.isArray(existingServant.certificates) &&
+        existingServant.certificates.length > 0;
+
+      return res.status(409).json({
+        success: false,
+        exists: true,
+        message: hasCertificates
+          ? "A record already exists for this civil servant, and documents have been uploaded. The existing record is available below."
+          : "A record already exists for this civil servant, but no certificates have been uploaded. Please upload the required documents to complete the registration.",
+        action: hasCertificates ? "record_exists" : "upload_documents",
+        data: existingServant,
       });
     }
 

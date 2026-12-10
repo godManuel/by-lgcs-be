@@ -25,32 +25,16 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ["superadmin", "admin", "coordinator"],
+    enum: ["superadmin", "admin", "coordinator", "commissioner"],
     required: true,
   },
   assignedRDAs: {
     type: [String],
-    // validate: {
-    //   validator: function (v) {
-    //     if (this.assignedLGAs.length === 0) {
-    //       return v && v.length > 0; // Array should not be empty
-    //     }
-    //     return true;
-    //   },
-    //   message: "assignedRDAs must contain at least one value!",
-    // },
+    default: null,
   },
   assignedLGA: {
     type: String,
-    // validate: {
-    //   validator: function (v) {
-    //     if (this.assignedRDAs.length === 0) {
-    //       return v && v.length > 0; // Array should not be empty
-    //     }
-    //     return true;
-    //   },
-    //   message: "assignedLGAs must contain at least one value!",
-    // },
+    default: null,
   },
   admins: [
     {

@@ -40,23 +40,20 @@ const getAssignedServiceAreas = (user) => {
  * ==========================================
  */
 const canAccessServiceArea = (user, serviceRegion, serviceArea) => {
-  if (!user || !serviceRegion || !serviceArea) {
-    return false;
-  }
-
-  if (user.role === "superadmin") {
-    return true;
-  }
-
-  if (!["admin", "coordinator"].includes(user.role)) {
-    return false;
-  }
+  if (!user || !serviceRegion || !serviceArea) return false;
 
   const normalized = normalizeServiceArea(serviceRegion, serviceArea);
 
-  if (!normalized?.value) {
-    return false;
+  if (!normalized?.value) return false;
+
+  if (user.role === "superadmin") return true;
+
+  // Commissioners can access every LGA, but not RDAs.
+  if (user.role === "commissioner") {
+    return serviceRegion === "LGA";
   }
+
+  if (!["admin", "coordinator"].includes(user.role)) return false;
 
   const assignments = getAssignedServiceAreas(user);
 
@@ -92,6 +89,11 @@ const getServantAccessFilter = (user) => {
 
   if (user.role === "superadmin") {
     return {};
+  }
+
+  // Commissioners can view all civil servants registered under LGAs.
+  if (user.role === "commissioner") {
+    return { serviceRegion: "LGA" };
   }
 
   if (!["admin", "coordinator"].includes(user.role)) {

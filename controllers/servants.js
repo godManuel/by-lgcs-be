@@ -7,6 +7,7 @@ const ErrorResponse = require("../utils/errorResponse.js");
 const cloudinary = require("../utils/cloudinary.js");
 const { getRetirementStatus } = require("../utils/retireStatus.js");
 const { createDraft } = require("../utils/createFormDraft.js");
+const escapeRegex = require("../utils/escapeRegex");
 
 const {
   canAccessServant,
@@ -26,7 +27,6 @@ const removeLocalFiles = (files = []) => {
 
 const getServantId = (req) => req.params.id || req.params.servantId;
 
-// Only these fields can be changed through document selection.
 const documentSelectionFields = [
   "hasFirstApptLetter",
   "hasConfirmationLetter",
@@ -61,8 +61,6 @@ const documentSelectionFields = [
   "hasCertificate",
 ];
 
-// Only these fields can be changed through the general update endpoint.
-// Service area, applicant ID, progress, ownership, and audit fields are excluded.
 const personalInformationFields = [
   "firstName",
   "middleName",
@@ -90,27 +88,9 @@ const pickFields = (body, allowedFields) => {
   );
 };
 
-// ==========================================
-// CREATE CIVIL SERVANT DRAFT
-// ==========================================
-
-// @DESC        Create Civil Servant Draft
-// @ROUTE       POST /api/v1/civil-servants/
-// @ACCESS      Private
-
 exports.addPersonalInformation = asyncHandler(async (req, res, next) => {
-  // createDraft already validates the payload, normalizes the service area,
-  // checks the user's assignment, creates the applicant ID, and updates stats.
   return createDraft(req, res, next);
 });
-
-// ==========================================
-// UPLOAD BIOMETRIC PHOTO
-// ==========================================
-
-// @DESC        Upload Civil Servant Biometric Photo
-// @ROUTE       PATCH /api/v1/civil-servants/:id/photo
-// @ACCESS      Private
 
 exports.uploadBiometricPhoto = asyncHandler(async (req, res, next) => {
   const servant = await Servant.findById(getServantId(req));
@@ -176,14 +156,6 @@ exports.uploadBiometricPhoto = asyncHandler(async (req, res, next) => {
   }
 });
 
-// ==========================================
-// SAVE SELECTED DOCUMENTS
-// ==========================================
-
-// @DESC        Select Civil Servant Documents for Upload
-// @ROUTE       PATCH /api/v1/civil-servants/:id/document-selection
-// @ACCESS      Private
-
 exports.saveSelectedDocuments = asyncHandler(async (req, res, next) => {
   const servant = await Servant.findById(getServantId(req));
 
@@ -198,14 +170,14 @@ exports.saveSelectedDocuments = asyncHandler(async (req, res, next) => {
   }
 
   // Prevent changes to document selection after completion.
-  if (servant.formStatus === "completed") {
-    return next(
-      new ErrorResponse(
-        "Document selection cannot be changed after submission.",
-        400,
-      ),
-    );
-  }
+  // if (servant.formStatus === "completed") {
+  //   return next(
+  //     new ErrorResponse(
+  //       "Document selection cannot be changed after submission.",
+  //       400,
+  //     ),
+  //   );
+  // }
 
   const selectedDocuments = pickFields(req.body, documentSelectionFields);
 
@@ -244,14 +216,6 @@ exports.saveSelectedDocuments = asyncHandler(async (req, res, next) => {
     data: servant,
   });
 });
-
-// ==========================================
-// SUBMIT CIVIL SERVANT APPLICATION
-// ==========================================
-
-// @DESC        Submit Civil Servant Application
-// @ROUTE       PATCH /api/v1/civil-servants/:id/submit
-// @ACCESS      Private
 
 exports.submitCivilServant = asyncHandler(async (req, res, next) => {
   const session = await mongoose.startSession();
@@ -366,10 +330,6 @@ exports.submitCivilServant = asyncHandler(async (req, res, next) => {
     await session.endSession();
   }
 });
-
-// @DESC        Get Civil Servants by advanced filtering
-// @ROUTE       GET /api/v1/civil-servants/
-// @ACCESS      Private
 
 exports.getCivilServants = asyncHandler(async (req, res) => {
   const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
@@ -595,14 +555,6 @@ exports.getCivilServants = asyncHandler(async (req, res) => {
   });
 });
 
-// ==========================================
-// GET ONE CIVIL SERVANT
-// ==========================================
-
-// @DESC        Get Civil Servant
-// @ROUTE       GET /api/v1/civil-servants/:id
-// @ACCESS      Private
-
 exports.getCivilServant = asyncHandler(async (req, res, next) => {
   const servant = await Servant.findById(getServantId(req)).populate([
     { path: "admin", select: "name email role" },
@@ -633,14 +585,6 @@ exports.getCivilServant = asyncHandler(async (req, res, next) => {
   });
 });
 
-// ==========================================
-// UPDATE CIVIL SERVANT
-// ==========================================
-
-// @DESC        Update Civil Servant
-// @ROUTE       PATCH /api/v1/civil-servants/:id
-// @ACCESS      Private
-
 exports.updateCivilServant = asyncHandler(async (req, res, next) => {
   const servant = await Servant.findById(getServantId(req));
 
@@ -666,14 +610,14 @@ exports.updateCivilServant = asyncHandler(async (req, res, next) => {
   }
 
   // Completed records cannot be changed through this endpoint.
-  if (servant.formStatus === "completed" || servant.isComplete) {
-    return next(
-      new ErrorResponse(
-        "This servant record has been completed and cannot be edited.",
-        400,
-      ),
-    );
-  }
+  // if (servant.formStatus === "completed" || servant.isComplete) {
+  //   return next(
+  //     new ErrorResponse(
+  //       "This servant record has been completed and cannot be edited.",
+  //       400,
+  //     ),
+  //   );
+  // }
 
   Object.assign(servant, updateBody);
 
@@ -692,14 +636,6 @@ exports.updateCivilServant = asyncHandler(async (req, res, next) => {
     data: servant,
   });
 });
-
-// ==========================================
-// DELETE CIVIL SERVANT
-// ==========================================
-
-// @DESC        Delete Civil Servant
-// @ROUTE       DELETE /api/v1/civil-servants/:id
-// @ACCESS      Private
 
 exports.deleteCivilServant = asyncHandler(async (req, res, next) => {
   const servant = await Servant.findById(getServantId(req));
@@ -725,14 +661,6 @@ exports.deleteCivilServant = asyncHandler(async (req, res, next) => {
     message: "Civil servant deleted successfully.",
   });
 });
-
-// ==========================================
-// UPLOAD CERTIFICATES
-// ==========================================
-
-// @DESC        Upload Certificates for Civil Servant
-// @ROUTE       PATCH /api/v1/civil-servants/:id/certificates
-// @ACCESS      Private
 
 exports.uploadCerts = asyncHandler(async (req, res, next) => {
   const servant = await Servant.findById(getServantId(req));
@@ -834,4 +762,175 @@ exports.uploadCerts = asyncHandler(async (req, res, next) => {
   } finally {
     removeLocalFiles(req.files);
   }
+});
+
+exports.getActivityLogs = asyncHandler(async (req, res, next) => {
+  const { role } = req.user;
+
+  // Only superadmins, admins and commissioners can view activity logs.
+  if (!["superadmin", "admin", "commissioner"].includes(role)) {
+    return next(
+      new ErrorResponse("You are not authorized to view activity logs.", 403),
+    );
+  }
+
+  // Pagination
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+
+  const skip = (page - 1) * limit;
+
+  // Reuse the centralized servant authorization filter.
+  const servantAccessFilter = getServantAccessFilter(req.user);
+
+  // Base servant filter
+  const servantMatch = {
+    ...servantAccessFilter,
+  };
+
+  // Optional search by servant name or applicant ID.
+  if (req.query.search?.trim()) {
+    const search = escapeRegex(req.query.search.trim());
+
+    servantMatch.$or = [
+      { applicantID: { $regex: search, $options: "i" } },
+      { firstName: { $regex: search, $options: "i" } },
+      { middleName: { $regex: search, $options: "i" } },
+      { lastName: { $regex: search, $options: "i" } },
+    ];
+  }
+
+  // Extract servant activity logs.
+  const pipeline = [
+    {
+      $match: servantMatch,
+    },
+    {
+      $unwind: "$activityLogs",
+    },
+  ];
+
+  // Optional activity action filter.
+  if (req.query.action?.trim()) {
+    pipeline.push({
+      $match: {
+        "activityLogs.action": {
+          $regex: escapeRegex(req.query.action.trim()),
+          $options: "i",
+        },
+      },
+    });
+  }
+
+  // Count matching activity logs before pagination.
+  const countResult = await Servant.aggregate([
+    ...pipeline,
+    {
+      $count: "total",
+    },
+  ]);
+
+  const total = countResult[0]?.total || 0;
+
+  // Retrieve paginated activity logs.
+  const logs = await Servant.aggregate([
+    ...pipeline,
+
+    {
+      $sort: {
+        "activityLogs.performedAt": -1,
+        _id: -1,
+      },
+    },
+
+    {
+      $skip: skip,
+    },
+
+    {
+      $limit: limit,
+    },
+
+    // Get the user who performed the activity.
+    {
+      $lookup: {
+        from: User.collection.name,
+        localField: "activityLogs.performedBy",
+        foreignField: "_id",
+        as: "performedByUser",
+      },
+    },
+
+    {
+      $unwind: {
+        path: "$performedByUser",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+
+    // Format response.
+    {
+      $project: {
+        _id: 0,
+
+        activity: {
+          _id: "$activityLogs._id",
+          action: "$activityLogs.action",
+          details: "$activityLogs.details",
+          performedAt: "$activityLogs.performedAt",
+        },
+
+        performedBy: {
+          _id: "$performedByUser._id",
+          firstName: "$performedByUser.firstName",
+          lastName: "$performedByUser.lastName",
+          email: "$performedByUser.email",
+          role: "$performedByUser.role",
+        },
+
+        servant: {
+          _id: "$_id",
+          applicantID: "$applicantID",
+          firstName: "$firstName",
+          middleName: "$middleName",
+          lastName: "$lastName",
+          serviceRegion: "$serviceRegion",
+          serviceArea: "$serviceArea",
+          createdAt: "$createdAt",
+          updatedAt: "$updatedAt",
+        },
+      },
+    },
+  ]);
+
+  const totalPages = Math.ceil(total / limit);
+
+  return res.status(200).json({
+    success: true,
+    total,
+    nbHits: logs.length,
+
+    pagination: {
+      currentPage: page,
+      totalPages,
+      limit,
+
+      ...(page < totalPages && {
+        next: {
+          page: page + 1,
+          limit,
+        },
+      }),
+
+      ...(page > 1 && {
+        prev: {
+          page: page - 1,
+          limit,
+        },
+      }),
+    },
+
+    data: logs,
+  });
 });

@@ -123,79 +123,144 @@ exports.registerSuperAdmin = asyncHandler(async (req, res, next) => {
 //   }
 // });
 exports.addAdmin = asyncHandler(async (req, res, next) => {
-  const { email, assignedLGA, firstName, lastName, password } = req.body;
+  const {
+    email,
+    assignedLGA,
+    firstName,
+    lastName,
+    password,
+    role = "admin",
+  } = req.body;
 
-  let user = await User.findOne({ email });
-
-  if (user) {
-    return next(new ErrorResponse("User already exists", 400));
-  }
-
-  if (!assignedLGA) {
-    return next(new ErrorResponse("assignedLGA is required", 400));
-  }
-
-  if (!(assignedLGA in LGAs)) {
+  // Only superadmins can create administrators or commissioners.
+  if (req.user.role !== "superadmin") {
     return next(
-      new ErrorResponse(`Invalid assignedLGA provided: ${assignedLGA}`, 400),
+      new ErrorResponse("You are not authorized to perform this action", 403),
     );
   }
 
-  const assignedLGAName = LGAs[assignedLGA];
+  // Only these two roles can be created through this controller.
+  if (!["admin", "commissioner"].includes(role)) {
+    return next(
+      new ErrorResponse("Role must be either admin or commissioner", 400),
+    );
+  }
 
-  const message = `Congratulations! You have been appointed as an LGA Administrator on the Civil Servant Management System.
+  const normalizedEmail =
+    typeof email === "string" ? email.trim().toLowerCase() : "";
 
-  Your assigned Local Government Area (LGA) is: <strong>${assignedLGAName}</strong>.
+  if (!normalizedEmail || !firstName || !lastName || !password) {
+    return next(
+      new ErrorResponse(
+        "Email, first name, last name and password are required",
+        400,
+      ),
+    );
+  }
 
-  As the administrator for this LGA, you are responsible for managing civil servant records and carrying out administrative duties within your assigned jurisdiction.
+  const existingUser = await User.findOne({ email: normalizedEmail });
+
+  if (existingUser) {
+    return next(new ErrorResponse("User already exists", 400));
+  }
+
+  let assignedLGAName = null;
+
+  // An admin must be assigned to one valid LGA.
+  if (role === "admin") {
+    if (typeof assignedLGA !== "string" || !assignedLGA.trim()) {
+      return next(
+        new ErrorResponse("assignedLGA is required for an admin", 400),
+      );
+    }
+
+    const lgaKey = assignedLGA.trim().toLowerCase();
+
+    if (!Object.prototype.hasOwnProperty.call(LGAs, lgaKey)) {
+      return next(
+        new ErrorResponse(`Invalid assignedLGA provided: ${assignedLGA}`, 400),
+      );
+    }
+
+    assignedLGAName = LGAs[lgaKey];
+  }
+
+  // Commissioners do not receive a single-LGA assignment.
+  // Their access to all LGAs is handled by the authorization helpers.
+  const roleLabel =
+    role === "commissioner" ? "Commissioner" : "LGA Administrator";
+
+  const assignmentMessage =
+    role === "commissioner"
+      ? "You have been granted administrative access to civil servant records across all Local Government Areas (LGAs)."
+      : `Your assigned Local Government Area (LGA) is: <strong>${assignedLGAName}</strong>.`;
+
+  const message = `Congratulations! You have been appointed as a ${roleLabel} on the Civil Servant Management System.
+
+  ${assignmentMessage}
+
+  As a ${roleLabel.toLowerCase()}, you are responsible for carrying out administrative duties within your authorized jurisdiction.
 
   Please log in using the credentials provided in this email.
 
   We wish you success in your new role.`;
 
-  user = await User.create({
-    email,
-    firstName,
-    lastName,
-    password,
-    assignedLGA: assignedLGAName,
-    role: "admin",
-  });
-
-  await User.findByIdAndUpdate(
-    req.user._id,
-    {
-      $push: {
-        admins: user._id,
-      },
-    },
-    { new: true },
-  );
+  let user;
 
   try {
-    await sendEmail(user.email, "Invitation as Admin", "invite-admin", {
+    user = await User.create({
+      email: normalizedEmail,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      password,
+      assignedLGA: assignedLGAName,
+      role,
+    });
+
+    await sendEmail(user.email, `Invitation as ${roleLabel}`, "invite-admin", {
       name: user.firstName,
       email: user.email,
       password,
+      roleLabel,
       message,
     });
-
-    res.status(201).json({
-      success: true,
-      data: {
-        email: user.email,
-        role: user.role,
-        assignedLGA: user.assignedLGA,
-        message: "Admin account created successfully",
-      },
-    });
   } catch (error) {
-    console.error(error);
-    // Optional: remove the created user if the email fails
-    await User.findByIdAndDelete(user._id);
+    console.error("Administrator invitation error:", error);
 
-    return next(new ErrorResponse("Email could not be sent", 500));
+    // Remove the newly created account if its invitation email fails.
+    if (user?._id) {
+      await User.findByIdAndDelete(user._id);
+    }
+
+    return next(
+      new ErrorResponse(
+        user
+          ? "Invitation email could not be sent"
+          : "Account could not be created",
+        500,
+      ),
+    );
   }
+
+  // Track the account under the superadmin who created it.
+  await User.findByIdAndUpdate(req.user._id, {
+    $addToSet: {
+      admins: user._id,
+    },
+  });
+
+  return res.status(201).json({
+    success: true,
+    data: {
+      _id: user._id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role,
+      assignedLGA: user.assignedLGA,
+      message: `${roleLabel} account created successfully`,
+    },
+  });
 });
 
 exports.getDashboardOverview = asyncHandler(async (req, res) => {

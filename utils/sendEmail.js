@@ -12,6 +12,14 @@ exports.sendEmail = async (to, subject, template, context) => {
       user: process.env.AUTH_EMAIL,
       pass: process.env.AUTH_PASS,
     },
+
+    connectionTimeout: 60000,
+    greetingTimeout: 30000,
+    socketTimeout: 120000,
+
+    pool: true,
+    maxConnections: 3,
+    maxMessages: 100,
   });
 
   // Set viewPath to the root folder dynamically

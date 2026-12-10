@@ -1,53 +1,140 @@
-const nodemailer = require("nodemailer");
+const fs = require("fs");
 const path = require("path");
+const Handlebars = require("handlebars");
 
-exports.sendEmail = async (to, subject, template, context) => {
-  const hbs = (await import("nodemailer-express-handlebars")).default;
+const EMAIL_TEMPLATES_DIR = path.resolve(process.cwd(), "views/emails");
 
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT) || 465,
-    secure: process.env.SMTP_SECURE !== "false", // true for port 465, false for 587/STARTTLS
-    auth: {
-      user: process.env.AUTH_EMAIL,
-      pass: process.env.AUTH_PASS,
-    },
+const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 
-    connectionTimeout: 60000,
-    greetingTimeout: 30000,
-    socketTimeout: 120000,
+/**
+ * Render an existing Handlebars email template.
+ */
+const renderEmailTemplate = async (template, context = {}) => {
+  if (!template || typeof template !== "string") {
+    throw new Error("A valid email template name is required.");
+  }
 
-    pool: true,
-    maxConnections: 3,
-    maxMessages: 100,
-  });
+  // Prevent directory traversal.
+  const templateName = path.basename(template, ".hbs");
 
-  // Set viewPath to the root folder dynamically
-  const viewPath = path.resolve(process.cwd(), "views/emails");
+  if (templateName !== template.replace(/\.hbs$/i, "")) {
+    throw new Error("Invalid email template name.");
+  }
 
-  // Configure Handlebars for Email Templates
-  transporter.use(
-    "compile",
-    hbs({
-      viewEngine: {
-        extname: ".hbs",
-        partialsDir: viewPath,
-        defaultLayout: false,
+  const templatePath = path.join(EMAIL_TEMPLATES_DIR, `${templateName}.hbs`);
+
+  if (!fs.existsSync(templatePath)) {
+    throw new Error(`Email template not found: ${templateName}`);
+  }
+
+  const templateSource = await fs.promises.readFile(templatePath, "utf8");
+
+  const compiledTemplate = Handlebars.compile(templateSource);
+
+  return compiledTemplate(context);
+};
+
+/**
+ * Send transactional emails through Brevo API.
+ *
+ * @param {string|string[]} to - Recipient email address(es)
+ * @param {string} subject - Email subject
+ * @param {string} template - Handlebars template name
+ * @param {object} context - Template variables
+ */
+exports.sendEmail = async (to, subject, template, context = {}) => {
+  try {
+    const apiKey = process.env.BREVO_API_KEY;
+    const senderEmail = process.env.FROM_EMAIL;
+    const senderName = process.env.FROM_NAME;
+
+    if (!apiKey) {
+      throw new Error("BREVO_API_KEY is not configured.");
+    }
+
+    if (!senderEmail || !senderName) {
+      throw new Error("Email sender configuration is incomplete.");
+    }
+
+    if (!to || !subject || !template) {
+      throw new Error("Recipient, subject, and template are required.");
+    }
+
+    // Render Handlebars template.
+    const htmlContent = await renderEmailTemplate(template, context);
+
+    // Support both single and multiple recipients.
+    const recipients = (Array.isArray(to) ? to : [to]).map((email) => {
+      if (typeof email !== "string" || !email.trim()) {
+        throw new Error("Invalid recipient email address.");
+      }
+
+      return {
+        email: email.trim(),
+      };
+    });
+
+    const payload = {
+      sender: {
+        name: senderName,
+        email: senderEmail,
       },
-      viewPath: viewPath,
-      extName: ".hbs",
-    }),
-  );
 
-  const mailOptions = {
-    from: `${process.env.FROM_NAME} <${process.env.AUTH_EMAIL}>`,
-    to: to,
-    subject: subject,
-    template: template,
-    context: context,
-  };
+      to: recipients,
 
-  const info = await transporter.sendMail(mailOptions);
+      subject,
 
-  console.log("Message sent: %s", info.messageId);
+      htmlContent,
+    };
+
+    const response = await fetch(BREVO_API_URL, {
+      method: "POST",
+
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "api-key": apiKey,
+      },
+
+      body: JSON.stringify(payload),
+
+      signal: AbortSignal.timeout(60000),
+    });
+
+    const responseText = await response.text();
+
+    let result = {};
+
+    try {
+      result = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      result = { message: responseText };
+    }
+
+    if (!response.ok) {
+      console.error("Brevo API Error:", {
+        status: response.status,
+        response: result,
+      });
+
+      throw new Error(
+        result.message ||
+          `Brevo API request failed with status ${response.status}`,
+      );
+    }
+
+    console.log("Transactional email accepted by Brevo:", {
+      messageId: result.messageId,
+      recipientCount: recipients.length,
+    });
+
+    return result;
+  } catch (error) {
+    console.error("Email sending failed:", {
+      message: error.message,
+      status: error.status,
+    });
+
+    throw error;
+  }
 };

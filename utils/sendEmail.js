@@ -1,10 +1,23 @@
 const fs = require("fs");
 const path = require("path");
 const Handlebars = require("handlebars");
+const nodemailer = require("nodemailer");
 
 const EMAIL_TEMPLATES_DIR = path.resolve(process.cwd(), "views/emails");
 
-const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+// Gmail SMTP transporter
+const transporter = nodemailer.createTransport({
+  service: "gmail",
+
+  auth: {
+    user: process.env.AUTH_EMAIL,
+    pass: process.env.AUTH_PASS,
+  },
+
+  connectionTimeout: 30000,
+  greetingTimeout: 30000,
+  socketTimeout: 60000,
+});
 
 /**
  * Render an existing Handlebars email template.
@@ -35,7 +48,7 @@ const renderEmailTemplate = async (template, context = {}) => {
 };
 
 /**
- * Send transactional emails through Brevo API.
+ * Send transactional emails through Gmail SMTP using Nodemailer.
  *
  * @param {string|string[]} to - Recipient email address(es)
  * @param {string} subject - Email subject
@@ -44,16 +57,11 @@ const renderEmailTemplate = async (template, context = {}) => {
  */
 exports.sendEmail = async (to, subject, template, context = {}) => {
   try {
-    const apiKey = process.env.BREVO_API_KEY;
-    const senderEmail = process.env.FROM_EMAIL;
-    const senderName = process.env.FROM_NAME;
+    const senderEmail = process.env.AUTH_EMAIL;
+    const senderName = process.env.FROM_NAME || "BYLGSC";
 
-    if (!apiKey) {
-      throw new Error("BREVO_API_KEY is not configured.");
-    }
-
-    if (!senderEmail || !senderName) {
-      throw new Error("Email sender configuration is incomplete.");
+    if (!senderEmail || !process.env.GMAIL_APP_PASSWORD) {
+      throw new Error("Gmail SMTP configuration is incomplete.");
     }
 
     if (!to || !subject || !template) {
@@ -69,70 +77,37 @@ exports.sendEmail = async (to, subject, template, context = {}) => {
         throw new Error("Invalid recipient email address.");
       }
 
-      return {
-        email: email.trim(),
-      };
+      return email.trim();
     });
 
-    const payload = {
-      sender: {
+    const mailOptions = {
+      from: {
         name: senderName,
-        email: senderEmail,
+        address: senderEmail,
       },
 
       to: recipients,
 
       subject,
 
-      htmlContent,
+      html: htmlContent,
     };
 
-    const response = await fetch(BREVO_API_URL, {
-      method: "POST",
+    const info = await transporter.sendMail(mailOptions);
 
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-        "api-key": apiKey,
-      },
-
-      body: JSON.stringify(payload),
-
-      signal: AbortSignal.timeout(60000),
+    console.log("Transactional email sent successfully:", {
+      messageId: info.messageId,
+      recipients: recipients.length,
+      accepted: info.accepted,
+      rejected: info.rejected,
     });
 
-    const responseText = await response.text();
-
-    let result = {};
-
-    try {
-      result = responseText ? JSON.parse(responseText) : {};
-    } catch {
-      result = { message: responseText };
-    }
-
-    if (!response.ok) {
-      console.error("Brevo API Error:", {
-        status: response.status,
-        response: result,
-      });
-
-      throw new Error(
-        result.message ||
-          `Brevo API request failed with status ${response.status}`,
-      );
-    }
-
-    console.log("Transactional email accepted by Brevo:", {
-      messageId: result.messageId,
-      recipientCount: recipients.length,
-    });
-
-    return result;
+    return info;
   } catch (error) {
     console.error("Email sending failed:", {
       message: error.message,
-      status: error.status,
+      code: error.code,
+      command: error.command,
     });
 
     throw error;

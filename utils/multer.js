@@ -3,12 +3,17 @@ const ErrorResponse = require("./errorResponse");
 
 const storage = multer.diskStorage({});
 
-const allowedMimeTypes = ["image/jpeg", "image/jpg", "image/png"];
+const allowedMimeTypes = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "application/pdf",
+];
 
 const fileFilter = (req, file, cb) => {
   if (!allowedMimeTypes.includes(file.mimetype)) {
     return cb(
-      new ErrorResponse("Only JPEG, JPG and PNG image files are allowed.", 400),
+      new ErrorResponse("Only JPEG, JPG, PNG and PDF files are allowed.", 400),
       false,
     );
   }

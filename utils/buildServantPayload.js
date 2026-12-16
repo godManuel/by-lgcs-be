@@ -49,7 +49,10 @@ module.exports = (body, photo = null) => {
   const normalized = normalizeServiceArea(data.serviceRegion, data.serviceArea);
 
   if (!normalized) {
-    const error = new Error("Invalid service area");
+    const error = new Error(
+      `Invalid service area "${data.serviceArea}" for region "${data.serviceRegion}".`,
+    );
+
     error.statusCode = 400;
     throw error;
   }

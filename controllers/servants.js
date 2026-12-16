@@ -667,13 +667,11 @@ exports.uploadCerts = asyncHandler(async (req, res, next) => {
 
   if (!servant) {
     removeLocalFiles(req.files);
-
     return next(new ErrorResponse("Civil servant not found.", 404));
   }
 
   if (!canAccessServant(req.user, servant)) {
     removeLocalFiles(req.files);
-
     return next(
       new ErrorResponse("You are not authorized to access this servant.", 403),
     );
@@ -681,17 +679,6 @@ exports.uploadCerts = asyncHandler(async (req, res, next) => {
 
   if (!req.files?.length) {
     return next(new ErrorResponse("Please upload at least one document.", 400));
-  }
-
-  if (servant.formStatus === "completed" || servant.isComplete) {
-    removeLocalFiles(req.files);
-
-    return next(
-      new ErrorResponse(
-        "Documents cannot be added after the servant record is completed.",
-        400,
-      ),
-    );
   }
 
   const parsedNames = Array.isArray(req.body.names)
@@ -743,8 +730,6 @@ exports.uploadCerts = asyncHandler(async (req, res, next) => {
       data: servant,
     });
   } catch (error) {
-    // Remove successfully uploaded Cloudinary files if the database
-    // operation fails.
     await Promise.all(
       uploadedDocs
         .filter((document) => document.publicId)

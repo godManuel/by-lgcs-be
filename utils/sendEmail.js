@@ -60,7 +60,7 @@ exports.sendEmail = async (to, subject, template, context = {}) => {
     const senderEmail = process.env.AUTH_EMAIL;
     const senderName = process.env.FROM_NAME || "BYLGSC";
 
-    if (!senderEmail || !process.env.GMAIL_APP_PASSWORD) {
+    if (!senderEmail || !process.env.AUTH_PASS) {
       throw new Error("Gmail SMTP configuration is incomplete.");
     }
 
